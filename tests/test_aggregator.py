@@ -1,3 +1,6 @@
+import threading
+
+from agent.aggregator import Aggregator
 from agent.parser import parse_line
 from tests.conftest import values_by_name
 
@@ -69,3 +72,19 @@ def test_each_bucket_gives_its_own_point(aggregator, clock):
     series = aggregator.flush(force=True)
 
     assert [s["points"][0] for s in series] == [[1000, 1], [1010, 5]]
+
+
+def test_concurrent_adds_are_not_lost():
+    aggregator = Aggregator(clock=lambda: 1000.0)
+
+    def send_hits():
+        for _ in range(1000):
+            aggregator.add(parse_line("hits:1|c"))
+
+    threads = [threading.Thread(target=send_hits) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    assert values_by_name(aggregator.flush(force=True)) == {"hits": 2000}
