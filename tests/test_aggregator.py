@@ -16,6 +16,18 @@ def test_counters_are_summed(aggregator):
     assert series[0]["type"] == "count"
 
 
+def test_sampled_counter_is_scaled_back(aggregator):
+    add_lines(aggregator, "page.view:1|c|@0.1", "page.view:1|c|@0.1")
+
+    assert values_by_name(aggregator.flush(force=True)) == {"page.view": 20}
+
+
+def test_counter_mixing_sample_rates(aggregator):
+    add_lines(aggregator, "page.view:1|c", "page.view:1|c|@0.5")
+
+    assert values_by_name(aggregator.flush(force=True)) == {"page.view": 3}
+
+
 def test_gauge_keeps_last_value(aggregator):
     add_lines(aggregator, "queue.size:10|g", "queue.size:7|g")
 

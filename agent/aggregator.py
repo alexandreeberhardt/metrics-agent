@@ -42,7 +42,8 @@ class Aggregator:
         with self._lock:
             bucket = self._buckets.setdefault(self._bucket_start(self._clock()), {})
             if metric.type == "counter":
-                bucket[key] = bucket.get(key, 0.0) + metric.value
+                # With @0.1 the client only sends 1 event out of 10: scale it back.
+                bucket[key] = bucket.get(key, 0.0) + metric.value / metric.sample_rate
             elif metric.type == "gauge":
                 bucket[key] = metric.value
             else:
