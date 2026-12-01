@@ -2,10 +2,11 @@
 
 The UDP server thread calls add() for every metric it receives.
 The flusher thread calls flush() at a fixed interval.
-Both threads share the buckets, hence the lock.
+
+No lock is needed: in CPython the GIL makes every dict operation atomic,
+so the two threads can share the buckets safely.
 """
 
-import threading
 import time
 from dataclasses import dataclass
 
@@ -33,20 +34,18 @@ class Aggregator:
     def __init__(self, bucket_size: float = 10.0, clock=time.time):
         self.bucket_size = bucket_size
         self._clock = clock
-        self._lock = threading.Lock()
         # bucket start timestamp -> series key -> aggregated value
         self._buckets: dict[int, dict[SeriesKey, object]] = {}
 
     def add(self, metric: Metric) -> None:
         key = (metric.name, metric.type, tuple(sorted(metric.tags)))
-        with self._lock:
-            bucket = self._buckets.setdefault(self._bucket_start(self._clock()), {})
-            if metric.type == "counter":
-                bucket[key] = bucket.get(key, 0.0) + metric.value
-            elif metric.type == "gauge":
-                bucket[key] = metric.value
-            else:
-                bucket.setdefault(key, TimerStats()).add(metric.value)
+        bucket = self._buckets.setdefault(self._bucket_start(self._clock()), {})
+        if metric.type == "counter":
+            bucket[key] = bucket.get(key, 0.0) + metric.value
+        elif metric.type == "gauge":
+            bucket[key] = metric.value
+        else:
+            bucket.setdefault(key, TimerStats()).add(metric.value)
 
     def flush(self, force: bool = False) -> list[dict]:
         """Remove the finished buckets and return them as series.
@@ -55,9 +54,8 @@ class Aggregator:
         unless force is True (used at shutdown).
         """
         current = self._bucket_start(self._clock())
-        with self._lock:
-            ready = [start for start in self._buckets if force or start < current]
-            buckets = {start: self._buckets.pop(start) for start in ready}
+        ready = [start for start in self._buckets if force or start < current]
+        buckets = {start: self._buckets.pop(start) for start in ready}
 
         series = []
         for start in sorted(buckets):
