@@ -3,6 +3,7 @@
 import json
 import logging
 import threading
+import time
 import urllib.error
 import urllib.request
 
@@ -10,6 +11,9 @@ from agent.aggregator import Aggregator
 from agent.config import Config
 
 log = logging.getLogger(__name__)
+
+MAX_ATTEMPTS = 3
+RETRY_DELAY = 2.0  # seconds
 
 
 class BackendError(Exception):
@@ -24,6 +28,8 @@ class Flusher:
         self.config = config
         self._send = send or self._post
         self._stop = threading.Event()
+        # Series that could not be sent yet. They are retried at the next flush.
+        self._pending: list[dict] = []
 
     def run(self) -> None:
         while not self._stop.wait(self.config.flush_interval):
@@ -35,17 +41,24 @@ class Flusher:
 
     def flush_once(self, force: bool = False) -> None:
         series = self.aggregator.flush(force)
-        if not series:
-            return
         for s in series:
             s["host"] = self.config.hostname
-
-        try:
-            self._send({"series": series})
-        except Exception as exc:
-            log.error("flush failed, %d series dropped: %s", len(series), exc)
+        self._pending.extend(series)
+        if not self._pending:
             return
-        log.info("flushed %d series", len(series))
+
+        for attempt in range(1, MAX_ATTEMPTS + 1):
+            try:
+                self._send({"series": self._pending})
+            except Exception as exc:
+                log.warning("flush attempt %d/%d failed: %s", attempt, MAX_ATTEMPTS, exc)
+                time.sleep(RETRY_DELAY)
+                continue
+            log.info("flushed %d series", len(self._pending))
+            self._pending = []
+            return
+
+        log.error("flush failed, keeping %d series for the next flush", len(self._pending))
 
     def _post(self, payload: dict) -> None:
         request = urllib.request.Request(

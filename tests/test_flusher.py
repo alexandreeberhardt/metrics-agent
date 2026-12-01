@@ -40,10 +40,39 @@ def test_nothing_is_sent_when_there_is_no_data(aggregator, config):
     assert backend.payloads == []
 
 
-def test_failed_flush_drops_the_series(aggregator, config):
-    aggregator.add(parse_line("hits:1|c"))
-    flusher = Flusher(aggregator, config, send=RecordingBackend(fail=True))
+class FlakyBackend:
+    """Fails the first `failures` calls, then accepts everything."""
 
+    def __init__(self, failures: int):
+        self.failures = failures
+        self.calls = 0
+        self.payloads = []
+
+    def __call__(self, payload: dict) -> None:
+        self.calls += 1
+        if self.calls <= self.failures:
+            raise ConnectionError("backend unreachable")
+        self.payloads.append(payload)
+
+
+def test_flush_is_retried_after_a_failure(aggregator, config):
+    backend = FlakyBackend(failures=1)
+    aggregator.add(parse_line("hits:1|c"))
+
+    Flusher(aggregator, config, send=backend).flush_once(force=True)
+
+    assert backend.calls == 2
+    assert backend.payloads[0]["series"][0]["metric"] == "hits"
+
+
+def test_unsent_series_are_sent_at_the_next_flush(aggregator, config):
+    backend = FlakyBackend(failures=3)
+    flusher = Flusher(aggregator, config, send=backend)
+    aggregator.add(parse_line("hits:1|c"))
     flusher.flush_once(force=True)
 
-    assert aggregator.flush(force=True) == []
+    aggregator.add(parse_line("errors:1|c"))
+    flusher.flush_once(force=True)
+
+    sent = [s["metric"] for s in backend.payloads[0]["series"]]
+    assert sent == ["hits", "errors"]
