@@ -26,9 +26,10 @@ class UDPServer:
         try:
             while not self._stop.is_set():
                 try:
-                    data, _address = self.sock.recvfrom(MAX_PACKET_SIZE)
+                    data, address = self.sock.recvfrom(MAX_PACKET_SIZE)
                 except socket.timeout:
                     continue
+                log.info("packet from %s:%d: %r", *address, data)
                 self.handle_packet(data)
         finally:
             self.sock.close()
