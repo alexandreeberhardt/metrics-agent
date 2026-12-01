@@ -30,7 +30,21 @@ def test_timer_stats(aggregator):
         "latency.avg": 30,
         "latency.min": 10,
         "latency.max": 60,
+        "latency.p50": 20,
+        "latency.p95": 60,
+        "latency.p99": 60,
     }
+
+
+def test_timer_percentiles(aggregator):
+    for value in range(1, 101):
+        aggregator.add(parse_line(f"latency:{value}|ms"))
+
+    values = values_by_name(aggregator.flush(force=True))
+
+    assert values["latency.p50"] == 51
+    assert values["latency.p95"] == 96
+    assert values["latency.p99"] == 100
 
 
 def test_tag_order_does_not_matter(aggregator):

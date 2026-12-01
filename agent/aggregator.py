@@ -7,7 +7,7 @@ Both threads share the buckets, hence the lock.
 
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from agent.parser import Metric
 
@@ -21,12 +21,18 @@ class TimerStats:
     total: float = 0.0
     min: float = float("inf")
     max: float = float("-inf")
+    values: list[float] = field(default_factory=list)
 
     def add(self, value: float) -> None:
         self.count += 1
         self.total += value
         self.min = min(self.min, value)
         self.max = max(self.max, value)
+        self.values.append(value)
+
+    def percentile(self, p: float) -> float:
+        ordered = sorted(self.values)
+        return ordered[int(p * len(ordered))]
 
 
 class Aggregator:
@@ -90,4 +96,7 @@ def to_series(start: int, key: SeriesKey, value, interval: float) -> list[dict]:
         point(f"{name}.avg", value.total / value.count),
         point(f"{name}.min", value.min),
         point(f"{name}.max", value.max),
+        point(f"{name}.p50", value.percentile(0.50)),
+        point(f"{name}.p95", value.percentile(0.95)),
+        point(f"{name}.p99", value.percentile(0.99)),
     ]
