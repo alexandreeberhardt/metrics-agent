@@ -3,6 +3,7 @@ import pytest
 from agent.config import Config
 from agent.flusher import Flusher
 from agent.parser import parse_line
+from tests.conftest import values_by_name
 
 
 class RecordingBackend:
@@ -46,4 +47,29 @@ def test_failed_flush_drops_the_series(aggregator, config):
 
     flusher.flush_once(force=True)
 
-    assert aggregator.flush(force=True) == []
+    remaining = [s["metric"] for s in aggregator.flush(force=True)]
+    assert "hits" not in remaining
+
+
+def test_flush_reports_its_own_health(aggregator, config):
+    aggregator.add(parse_line("hits:1|c"))
+    aggregator.add(parse_line("queue.size:3|g"))
+    flusher = Flusher(aggregator, config, send=RecordingBackend())
+
+    flusher.flush_once(force=True)
+
+    values = values_by_name(aggregator.flush(force=True))
+    assert values["agent.series.sent"] == 2
+    assert values["agent.flush.duration.count"] == 1
+
+
+def test_failed_flush_is_counted(aggregator, config):
+    aggregator.add(parse_line("hits:1|c"))
+    flusher = Flusher(aggregator, config, send=RecordingBackend(fail=True))
+
+    flusher.flush_once(force=True)
+
+    series = aggregator.flush(force=True)
+    errors = [s for s in series if s["metric"] == "agent.flush.errors"]
+    assert errors[0]["tags"] == ["error:ConnectionError"]
+    assert values_by_name(series)["agent.series.dropped"] == 1

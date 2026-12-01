@@ -3,11 +3,13 @@
 import json
 import logging
 import threading
+import time
 import urllib.error
 import urllib.request
 
 from agent.aggregator import Aggregator
 from agent.config import Config
+from agent.parser import Metric
 
 log = logging.getLogger(__name__)
 
@@ -40,11 +42,19 @@ class Flusher:
         for s in series:
             s["host"] = self.config.hostname
 
+        started = time.monotonic()
         try:
             self._send({"series": series})
         except Exception as exc:
+            error_tag = f"error:{type(exc).__name__}"
+            self.aggregator.add(Metric("agent.flush.errors", 1, "counter", (error_tag,)))
+            self.aggregator.add(Metric("agent.series.dropped", len(series), "counter"))
             log.error("flush failed, %d series dropped: %s", len(series), exc)
             return
+        finally:
+            elapsed_ms = (time.monotonic() - started) * 1000
+            self.aggregator.add(Metric("agent.flush.duration", elapsed_ms, "timer"))
+        self.aggregator.add(Metric("agent.series.sent", len(series), "counter"))
         log.info("flushed %d series", len(series))
 
     def _post(self, payload: dict) -> None:

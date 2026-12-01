@@ -5,7 +5,7 @@ import socket
 import threading
 
 from agent.aggregator import Aggregator
-from agent.parser import parse_packet
+from agent.parser import Metric, parse_packet
 
 log = logging.getLogger(__name__)
 
@@ -40,5 +40,8 @@ class UDPServer:
         metrics, invalid = parse_packet(data)
         for metric in metrics:
             self.aggregator.add(metric)
+        self.aggregator.add(Metric("agent.packets.received", 1, "counter"))
+        self.aggregator.add(Metric("agent.metrics.received", len(metrics), "counter"))
         if invalid:
+            self.aggregator.add(Metric("agent.lines.invalid", invalid, "counter"))
             log.warning("%d invalid lines ignored", invalid)
