@@ -20,6 +20,15 @@ Supported metric types: counter (`c`), gauge (`g`), timer (`ms`).
 ## Run it
 
 Python 3.10+, no dependency outside the standard library.
+Tests need pytest:
+
+```
+python3 -m venv .venv
+source .venv/bin/activate
+pip install pytest
+```
+
+Then, in three terminals (with the venv activated):
 
 ```
 python tools/fake_backend.py      # terminal 1: prints what the agent sends
@@ -32,6 +41,5 @@ Configuration is read from environment variables (see `agent/config.py`).
 ## Tests
 
 ```
-pip install pytest
 pytest
 ```
