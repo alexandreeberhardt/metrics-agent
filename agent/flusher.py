@@ -54,6 +54,7 @@ class Flusher:
             headers={"Content-Type": "application/json", "X-Api-Key": self.config.api_key},
             method="POST",
         )
+        log.debug("POST %s headers=%s", request.full_url, request.header_items())
         try:
             with urllib.request.urlopen(request, timeout=5):
                 pass
